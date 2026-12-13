@@ -135,14 +135,64 @@ class Language(ABC):
                 f"No output from {self.lang.title()} program: {year} day {day}"
             )
 
-        output = output.stdout.split("\n")
-        try:
-            output_start = output.index("Part 1:") - 1
-        except ValueError:
-            raise ValueError(
-                f"Could not find output start for {self.lang.title()} {year} day {day}"
-            )
-        output = output[output_start:]
+        output = output.stdout.splitlines()
+
+        elapsed = []
+        results = []
+        current_part = None
+        first_answer_line = True
+
+        for line in output:
+            stripped = line.strip()
+
+            part_match = re.match(r"^Part\s+\d+:\s*(.*)$", stripped)
+            if part_match:
+                results.append("")
+                current_part = len(results) - 1
+                first_answer_line = True
+
+                answer = part_match.group(1).strip()
+                if answer:
+                    results[current_part] = answer
+                    first_answer_line = False
+
+                continue
+
+            if stripped.startswith("Ran in "):
+                match = re.search(r"Ran in (\d+(?:\.\d+)?)", stripped)
+
+                if match:
+                    time = float(match.group(1))
+                    unit = stripped[match.end() :].strip()
+
+                    if unit == "ms":
+                        time /= 1_000
+                    elif unit in ["µs", "Âµs"]:
+                        time /= 1_000_000
+                    elif unit == "ns":
+                        time /= 1_000_000_000
+                    elif unit not in ["", "s", "seconds"]:
+                        raise ValueError(f"Unknown time unit {unit}")
+
+                    elapsed.append(time)
+
+                current_part = None
+                continue
+
+            if current_part is not None:
+                if first_answer_line:
+                    # Preserve the original answer extraction behavior.
+                    if ":" in line:
+                        line = line.split(":", 1)[1].strip()
+
+                    first_answer_line = False
+
+                if results[current_part]:
+                    results[current_part] += "\n"
+
+                results[current_part] += line
+
+        results = [answer if answer else None for answer in results]
 
         if verbose:
             try:
@@ -151,47 +201,9 @@ class Language(ABC):
                 term_width = 80
 
             print(term_width * "-")
-            print(f"{self.lang.title()} {year} day {day} output:", end="")
+            print(f"{self.lang.title()} {year} day {day} output:")
             print("\n".join(output))
 
-        elapsed = []
-        results = []
-
-        in_output = False
-        for line in output[output_start:]:
-            if not line.startswith("Part"):
-                try:
-                    results[-1] = line.split(":")[1].strip()
-                    in_output = True
-                    continue
-                except IndexError:
-                    pass
-            else:
-                in_output = True
-                results.append("")
-                continue
-
-            t = re.search(r"\d+\.\d+", line)
-            if not t:
-                if in_output:
-                    if len(results[-1]):
-                        results[-1] += "\n"
-                    results[-1] += line
-                continue
-
-            in_output = False
-            elapsed.append(float(t.group(0)))
-            after_chars = line[t.end() :].strip()
-            if after_chars in ["ms"]:
-                elapsed[-1] /= 1000
-            elif after_chars in ["Âµs", "µs"]:
-                elapsed[-1] /= 1000000
-            elif after_chars in ["ns"]:
-                elapsed[-1] /= 1000000000
-            elif after_chars not in ["", "s", "seconds"]:
-                raise ValueError(f"Unknown time unit {after_chars}")
-
-        results.extend([None] * (len(elapsed) - len(results)))
         return tuple(zip(results, elapsed))
 
     def discover(self, p: Path = os.getcwd()) -> List[Tuple[int, int]]:

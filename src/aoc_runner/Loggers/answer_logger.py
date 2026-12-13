@@ -14,7 +14,7 @@ import pytesseract
 from advent_of_code_ocr import convert_6
 from PIL import Image, ImageDraw
 
-from ..Languages import LANGS, Language 
+from ..Languages import LANGS, Language
 from ..web import AOC_COOKIE, get_answers, submit_answer
 from . import Logger, LoggerAction, DataTracker
 
@@ -25,13 +25,20 @@ class AnswerTracker(DataTracker):
     Track answer data
     """
 
-    def add_data(self, key: Tuple[Hashable], *args, new_data: Any, incorrect: bool=False, **kwargs) -> None:
+    def add_data(
+        self,
+        key: Tuple[Hashable],
+        *args,
+        new_data: Any,
+        incorrect: bool = False,
+        **kwargs,
+    ) -> None:
         super().add_data(key, *args, new_data=new_data, **kwargs)
         if incorrect:
             if "incorrect" not in self.data:
                 self.data["incorrect"] = type(self)(False)
             self.data["incorrect"].add_data((key,), new_data=new_data)
-    
+
     def update(self):
         """
         Convert answer to a readable format
@@ -40,71 +47,71 @@ class AnswerTracker(DataTracker):
             if isinstance(ans, type(self)):
                 continue
 
-            if not isinstance(ans, str):
-                ans = str(ans)
+            self.data[k] = self.normalize_answer(ans)
 
-            if ans.count("\n") > 1:
-                assert set(ans) == {"█", " ", "\n"}
+    @staticmethod
+    def normalize_answer(ans: Any) -> str:
+        """Convert a bitmap answer into its text representation."""
+        ans = str(ans)
 
-                rows = [r for r in ans.split("\n") if r]
-                min_ix = min(min(r.find("█") for r in rows) for r in rows)
-                max_ix = max(max(r.rfind("█") for r in rows) for r in rows)
-                rows = [r[min_ix : max_ix + 1] for r in rows]
-                max_len = max(len(r) for r in rows)
-                rows = [r.ljust(max_len) for r in rows]
+        if ans.count("\n") <= 1:
+            return ans
 
-                if len(rows) == 6:
-                    ans = convert_6("\n".join(rows), fill_pixel="█", empty_pixel=" ")
-                else:
-                    # Do Optical Character Recognition
-                    ### BE AMAZED IF THIS WORKS ###
-                    img = Image.new(
-                        "RGB", (len(rows[0]) + 2, len(rows) + 2), (255, 255, 255)
-                    )
-                    draw = ImageDraw.Draw(img)
-                    char_in_col = set(range(len(rows[0]) + 2))
-                    for y, row in enumerate(rows, 1):
-                        for x, c in enumerate(row, 1):
-                            if c == "█":
-                                draw.point((x, y), (0, 0, 0))
-                                if x in char_in_col:
-                                    char_in_col.remove(x)
-                            else:
-                                draw.point((x, y), (255, 255, 255))
+        assert set(ans) <= {"█", " ", "\n"}
 
-                    ans = ""
-                    left_side = 0
-                    for right_side in sorted(char_in_col)[1::2]:
-                        temp_img = img.crop(
-                            (left_side, 0, right_side + 1, len(rows) + 2)
-                        )
-                        for _ in range(4):
-                            temp_img = temp_img.resize(
-                                (temp_img.width * 2, temp_img.height * 2), Image.LANCZOS
-                            )
-                            temp_img = np.array(temp_img)
-                            temp_img = cv2.GaussianBlur(np.array(temp_img), (3, 3), 0)
-                            norm_img = np.zeros(
-                                (temp_img.shape[0], temp_img.shape[1]), np.uint8
-                            )
-                            temp_img = cv2.normalize(
-                                temp_img, norm_img, 0, 255, cv2.NORM_MINMAX
-                            )
-                            temp_img = cv2.threshold(
-                                temp_img, 150, 255, cv2.THRESH_BINARY
-                            )[1]
-                            temp_img = Image.fromarray(temp_img)
+        rows = [r for r in ans.split("\n") if r]
+        min_ix = min(r.find("█") for r in rows)
+        max_ix = max(r.rfind("█") for r in rows)
+        rows = [r[min_ix : max_ix + 1] for r in rows]
+        max_len = max(map(len, rows))
+        rows = [r.ljust(max_len) for r in rows]
 
-                        ans += (
-                            pytesseract.image_to_string(temp_img, config="--psm 6")
-                            .strip()
-                            .upper()
-                        )
-                        left_side = right_side + 1
+        if len(rows) == 6:
+            return convert_6(
+                "\n".join(rows),
+                fill_pixel="█",
+                empty_pixel=" ",
+            )
 
-            self.data[k] = ans
+        # Use the existing Tesseract OCR implementation.
+        img = Image.new("RGB", (len(rows[0]) + 2, len(rows) + 2), (255, 255, 255))
+        draw = ImageDraw.Draw(img)
+        char_in_col = set(range(len(rows[0]) + 2))
 
-    def keys_to_indecies(self, keys: List[Hashable]) -> Optional[Tuple[List[str], List[Any], int]]:
+        for y, row in enumerate(rows, 1):
+            for x, c in enumerate(row, 1):
+                if c == "█":
+                    draw.point((x, y), (0, 0, 0))
+                    char_in_col.discard(x)
+
+        result = ""
+        left_side = 0
+
+        for right_side in sorted(char_in_col)[1::2]:
+            temp_img = img.crop((left_side, 0, right_side + 1, len(rows) + 2))
+
+            for _ in range(4):
+                temp_img = temp_img.resize(
+                    (temp_img.width * 2, temp_img.height * 2),
+                    Image.LANCZOS,
+                )
+                temp_img = np.array(temp_img)
+                temp_img = cv2.GaussianBlur(temp_img, (3, 3), 0)
+                norm_img = np.zeros((temp_img.shape[0], temp_img.shape[1]), np.uint8)
+                temp_img = cv2.normalize(temp_img, norm_img, 0, 255, cv2.NORM_MINMAX)
+                temp_img = cv2.threshold(temp_img, 150, 255, cv2.THRESH_BINARY)[1]
+                temp_img = Image.fromarray(temp_img)
+
+            result += (
+                pytesseract.image_to_string(temp_img, config="--psm 6").strip().upper()
+            )
+            left_side = right_side + 1
+
+        return result
+
+    def keys_to_indecies(
+        self, keys: List[Hashable]
+    ) -> Optional[Tuple[List[str], List[Any], int]]:
         *keys, k = keys
         if isinstance(k, tuple):
             col_name, *row_indecies = k
@@ -117,9 +124,17 @@ class AnswerTracker(DataTracker):
             col_name, tab_name, *row_indecies = keys[-3:] + [k]
 
         if isinstance(k, tuple):
-            return (col_name, tab_name, *row_indecies), (False, False, True, slice(-1)), len(keys)
+            return (
+                (col_name, tab_name, *row_indecies),
+                (False, False, True, slice(-1)),
+                len(keys),
+            )
         else:
-            return (col_name, tab_name, *row_indecies),  (True, True, False, slice(-1)), len(keys)
+            return (
+                (col_name, tab_name, *row_indecies),
+                (True, True, False, slice(-1)),
+                len(keys),
+            )
 
 
 @dataclass
@@ -131,9 +146,15 @@ class AnswerLogger(Logger):
     name: str = "answers"
     value_key: str = "ans"
     data: AnswerTracker = field(default_factory=AnswerTracker)
-    correct: AnswerTracker = field(default_factory=lambda: AnswerTracker(print_this=False))
-    incorrect: AnswerTracker = field(default_factory=lambda: AnswerTracker(dump_this=False))
-    changed_data: AnswerTracker = field(default_factory=lambda: AnswerTracker(dump_this=False))
+    correct: AnswerTracker = field(
+        default_factory=lambda: AnswerTracker(print_this=False)
+    )
+    incorrect: AnswerTracker = field(
+        default_factory=lambda: AnswerTracker(dump_this=False)
+    )
+    changed_data: AnswerTracker = field(
+        default_factory=lambda: AnswerTracker(dump_this=False)
+    )
     data_start: int = 2
     table_style: str = "DOUBLE_BORDER"
     data_prefix: str = str(Path("Inputs", AOC_COOKIE))
@@ -160,7 +181,10 @@ class AnswerLogger(Logger):
             "--no-save", action="store_true", help="Don't save advent of code data"
         )
         parser.add_argument(
-            "--answers-table-style", type=str, choices=["DEFAULT", "SINGLE_BORDER", "DOUBLE_BORDER"], help="Style of the answer table"
+            "--answers-table-style",
+            type=str,
+            choices=["DEFAULT", "SINGLE_BORDER", "DOUBLE_BORDER"],
+            help="Style of the answer table",
         )
 
     def log(self, *args, **kwargs) -> None:
@@ -180,7 +204,7 @@ class AnswerLogger(Logger):
                             args[2],
                             args[0],
                             lang=args[0],
-                            **{self.value_key: y_data}
+                            **{self.value_key: y_data},
                         )
                     else:
                         self.add_new_data(
@@ -188,7 +212,7 @@ class AnswerLogger(Logger):
                             x_data,
                             args[0],
                             lang=args[0],
-                            **{self.value_key: y_data}
+                            **{self.value_key: y_data},
                         )
                 elif len(args) == 2:
                     self.add_new_data(
@@ -196,7 +220,7 @@ class AnswerLogger(Logger):
                         args[0],
                         args[1],
                         lang=args[0],
-                        **{self.value_key: y_data}
+                        **{self.value_key: y_data},
                     )
 
                 return
@@ -240,8 +264,8 @@ class AnswerLogger(Logger):
         part: int,
         lang: Optional[Language] = None,
         ans: Optional[str] = None,
-        event: Optional[str]="on_log",
-        **kwargs
+        event: Optional[str] = "on_log",
+        **kwargs,
     ) -> None:
         """
         Log an answer for a part
@@ -252,25 +276,38 @@ class AnswerLogger(Logger):
             )
 
         incorrect = False
+        ans = AnswerTracker.normalize_answer(ans)
         self.data.add_data((lang, year, day, part), new_data=ans)
-        
-        if ans != "" and not ((year < 2025 and (day, part) == (25, 2)) or (year >= 2025 and (day, part) == (12, 2))):
+
+        if ans != "" and not (
+            (year < 2025 and (day, part) == (25, 2))
+            or (year >= 2025 and (day, part) == (12, 2))
+        ):
             if (year, day, part) not in self.correct:
                 new_answers = get_answers(year, day)
-                
+
+                # print(f"\nDEBUG {year} day {day} part {part} ({lang}):")
+                # print(f"  Submitted:    {ans!r}")
+                # print(f"  Known answers: {new_answers!r}")
+                # print(f"  Part exists:   {part in new_answers}")
+
                 if part in new_answers or submit_answer(year, day, part, ans):
                     self.correct.add_data((year, day, part), new_data=ans)
                     self.correct_changed = True
                 else:
-                    self.data.add_data((lang, year, day, part), new_data=ans, incorrect=True)
+                    self.data.add_data(
+                        (lang, year, day, part), new_data=ans, incorrect=True
+                    )
                     incorrect = True
             elif str(ans) != str(self.correct[year, day, part]):
-                self.data.add_data((lang, year, day, part), new_data=ans, incorrect=True)
+                self.data.add_data(
+                    (lang, year, day, part), new_data=ans, incorrect=True
+                )
                 incorrect = True
 
         if event == "on_log":
-            self.changed_data.add_data((lang, year, day, part), new_data=ans, incorrect=incorrect)
+            self.changed_data.add_data(
+                (lang, year, day, part), new_data=ans, incorrect=incorrect
+            )
 
-        self.add_new_data(
-            year, day, part, lang, ans=ans
-        )
+        self.add_new_data(year, day, part, lang, ans=ans)
