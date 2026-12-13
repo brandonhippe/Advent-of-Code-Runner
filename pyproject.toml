@@ -10,7 +10,7 @@ authors = [
 ]
 description = "Runner for Advent of Code in multiple languages, with capabilities for viewing solutions and runtimes."
 readme = "README.md"
-requires-python = ">=3.8"
+requires-python = ">=3.10"
 classifiers = [
     "Programming Language :: Python :: 3",
     "Operating System :: OS Independent",
@@ -55,7 +55,7 @@ dependencies = [
 	"tqdm==4.67.1",
 	"typing_extensions==4.12.2",
 	"urllib3==2.2.2",
-	"wcwidth==0.2.13"
+	"wcwidth==0.2.13",
 ]
 
 [project.scripts]
