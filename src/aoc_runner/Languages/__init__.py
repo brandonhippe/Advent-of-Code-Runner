@@ -58,7 +58,7 @@ def get_released(year: Optional[int] = None) -> List[int]:
 class Language(ABC):
     """
     Abstract class for a language used in Advent of Code.
-    
+
     Methods for obtaining the parent directory, compile string, and run string are required.
     Methods for running the program and discovering all files are provided, but can be overridden.
     """
@@ -102,9 +102,13 @@ class Language(ABC):
 
             executable_exists = self.executable_path(year, day).exists()
 
-            if not executable_exists or re.search(rf"(M|A|D|R|C|U)\s+{year}.*[.\/]{day}[.\/].*\{self.ext}$", git_status.stdout.decode(), re.MULTILINE):
+            if not executable_exists or re.search(
+                rf"(M|A|D|R|C|U)\s+{year}.*[.\/]{day}[.\/].*\{self.ext}$",
+                git_status.stdout.decode(),
+                re.MULTILINE,
+            ):
                 output = subprocess.run(
-                    compile_str, shell=True, capture_output=True
+                    compile_str, shell=True, capture_output=True, env=self.get_env()
                 )
 
                 if output.returncode:
@@ -113,7 +117,11 @@ class Language(ABC):
                     )
 
         output = subprocess.run(
-            self.run_str(year, day), shell=True, capture_output=True, text=True
+            self.run_str(year, day),
+            shell=True,
+            capture_output=True,
+            text=True,
+            env=self.get_env(),
         )
         os.chdir(thisDir)
 
@@ -141,7 +149,7 @@ class Language(ABC):
                 term_width = os.get_terminal_size().columns
             except OSError:
                 term_width = 80
-    
+
             print(term_width * "-")
             print(f"{self.lang.title()} {year} day {day} output:", end="")
             print("\n".join(output))
@@ -226,14 +234,14 @@ class Language(ABC):
         else:
             # return Path(Path(__file__).parent.parent.parent, "Inputs", f"{year}_{day}.txt")
             return Path(BASE_DIR, "Inputs", f"{year}_{day}.txt")
-        
+
     def executable_path(self, year: int, day: int) -> Path:
         """
         Get the executable path for the given year and day.
         Is a relative path to the parent directory.
         """
         return Path(f"{day}{'.exe' if platform.system() == 'Windows' else ''}")
-    
+
     def code_file(self, year: int, day: int) -> Path:
         """
         Get the path to the code file for the given year and day.
@@ -241,6 +249,12 @@ class Language(ABC):
         if self.folder:
             return Path(self.parent_dir(year, day), "src", f"main{self.ext}")
         return Path(self.parent_dir(year, day), f"{day}{self.ext}")
+
+    def get_env(self) -> dict[str, str]:
+        """
+        Get the environment variables used when running the program.
+        """
+        return os.environ.copy()
 
     @abstractmethod
     def parent_dir(self, year: int, day: int) -> Path:
